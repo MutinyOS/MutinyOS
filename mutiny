@@ -1,0 +1,211 @@
+#!/bin/sh
+# mutinyos. clone the sources, build them, boot the result.
+# no arguments gives the menu, one argument runs that action and exits.
+
+here=$(cd "$(dirname "$0")" && pwd)
+cd "$here" || exit 1
+
+repos="core base pkg repo live docker"
+
+die() {
+	echo "mutiny: $*" >&2
+	exit 1
+}
+
+note() {
+	echo
+	echo "-- $*"
+}
+
+pause() {
+	printf '\npress enter to go back to the menu '
+	read -r _ || true
+}
+
+need_git() {
+	command -v git >/dev/null 2>&1 || die "git is not installed"
+}
+
+need_tools() {
+	missing=
+	for t in gcc make bc flex bison perl xz wget musl-gcc cpio gzip bzip2; do
+		command -v "$t" >/dev/null 2>&1 || missing="$missing $t"
+	done
+	[ -z "$missing" ] || die "missing build tools:$missing"
+}
+
+need_qemu() {
+	command -v qemu-system-x86_64 >/dev/null 2>&1 || die "qemu-system-x86_64 is not installed"
+}
+
+have_binaries() {
+	[ -f core/out/vmlinuz ] && [ -f core/out/busybox ] && [ -f core/out/dash ]
+}
+
+have_image() {
+	[ -f live/out/initramfs.cpio.gz ]
+}
+
+need_image() {
+	have_binaries || die "core/out is empty, build first"
+	have_image || die "live/out/initramfs.cpio.gz is missing, build first"
+}
+
+# ---- actions ----
+
+do_fetch() {
+	need_git
+	[ -f .gitmodules ] || die "no .gitmodules here, this is not the master repo"
+	note "fetching the six repos"
+	git submodule update --init --recursive || die "submodule update failed"
+	for r in $repos; do
+		[ -f "$r/.git" ] || [ -d "$r/.git" ] || die "$r did not come down"
+		printf '  %-7s %s files\n' "$r" "$(find "$r" -not -path '*/.git*' -type f | wc -l)"
+	done
+	note "sources are in place"
+}
+
+do_build() {
+	need_tools
+	for r in $repos; do
+		[ -d "$r" ] || die "$r is missing, fetch first"
+	done
+	note "building the kernel, busybox and dash"
+	note "this is the slow one, a kernel build is a real build"
+	( cd core && ./build all ) || die "core build failed"
+	note "packing the initramfs"
+	( cd live && ./make ) || die "live make failed"
+	note "build done"
+	do_status
+}
+
+do_run() {
+	need_qemu
+	need_image
+	note "booting in qemu, ctrl-a x quits"
+	( cd live && ./run )
+}
+
+do_docker() {
+	need_image
+	command -v docker >/dev/null 2>&1 || die "docker is not installed"
+	docker info >/dev/null 2>&1 || die "the docker daemon is not reachable"
+	note "booting in docker, ctrl-a x quits"
+	( cd docker && ./run )
+}
+
+do_install() {
+	need_qemu
+	need_image
+	note "booting with a blank disk attached"
+	note "at the prompt run: mutiny-install /dev/vda"
+	note "then power off and use boot installed disk"
+	( cd live && ./run-disk )
+}
+
+do_boot_installed() {
+	need_qemu
+	[ -f live/out/disk.img ] || die "live/out/disk.img is missing, install first"
+	note "booting the installed disk, ctrl-a x quits"
+	( cd live && ./run-installed )
+}
+
+do_status() {
+	echo
+	echo "repos"
+	for r in $repos; do
+		if [ -d "$r" ]; then
+			printf '  %-7s present\n' "$r"
+		else
+			printf '  %-7s MISSING\n' "$r"
+		fi
+	done
+
+	echo
+	echo "artifacts"
+	for f in core/out/vmlinuz core/out/busybox core/out/dash live/out/initramfs.cpio.gz live/out/disk.img; do
+		if [ -f "$f" ]; then
+			printf '  %-30s %8s bytes\n' "$f" "$(wc -c < "$f" | tr -d ' ')"
+		else
+			printf '  %-30s %8s\n' "$f" "-"
+		fi
+	done
+
+	echo
+	if have_binaries && have_image; then
+		echo "ready to boot"
+	elif have_binaries; then
+		echo "binaries built, image not packed yet"
+	else
+		echo "nothing built yet"
+	fi
+}
+
+do_clean() {
+	printf 'this removes core/out, live/out and the build trees. sure? [y/n] '
+	read -r ans || ans=n
+	[ "$ans" = y ] || { echo "left alone"; return 0; }
+	( cd core && ./build clean ) || true
+	rm -rf live/out .build
+	note "cleaned"
+}
+
+# ---- menu ----
+
+menu() {
+	cat <<'EOF'
+
+  mutinyos
+
+  1  fetch the sources
+  2  build everything
+  3  run in qemu
+  4  run in docker
+  5  install to a disk
+  6  boot the installed disk
+  7  status
+  8  clean
+  9  quit
+
+EOF
+}
+
+loop() {
+	while :; do
+		menu
+		printf 'pick a number: '
+		read -r choice || { echo; exit 0; }
+		case "$choice" in
+		1) do_fetch || true; pause ;;
+		2) do_build || true; pause ;;
+		3) do_run || true; pause ;;
+		4) do_docker || true; pause ;;
+		5) do_install || true; pause ;;
+		6) do_boot_installed || true; pause ;;
+		7) do_status; pause ;;
+		8) do_clean || true; pause ;;
+		9 | q | quit) echo "bye"; exit 0 ;;
+		'') echo "pick a number from 1 to 9" ;;
+		*) echo "no such option: $choice" ;;
+		esac
+	done
+}
+
+usage() {
+	echo "usage: mutiny [fetch|build|run|docker|install|boot|status|clean]"
+	echo "       mutiny          for the menu"
+}
+
+case "${1-}" in
+fetch) do_fetch ;;
+build) do_build ;;
+run) do_run ;;
+docker) do_docker ;;
+install) do_install ;;
+boot) do_boot_installed ;;
+status) do_status ;;
+clean) do_clean ;;
+-h | --help | help) usage ;;
+'') loop ;;
+*) echo "no such action: $1" >&2; usage >&2; exit 1 ;;
+esac

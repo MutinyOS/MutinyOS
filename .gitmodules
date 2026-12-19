@@ -1,0 +1,18 @@
+[submodule "core"]
+	path = core
+	url = git@github.com:MutinyOS/core.git
+[submodule "base"]
+	path = base
+	url = git@github.com:MutinyOS/base.git
+[submodule "pkg"]
+	path = pkg
+	url = git@github.com:MutinyOS/pkg.git
+[submodule "repo"]
+	path = repo
+	url = git@github.com:MutinyOS/repo.git
+[submodule "live"]
+	path = live
+	url = git@github.com:MutinyOS/live.git
+[submodule "docker"]
+	path = docker
+	url = git@github.com:MutinyOS/docker.git
