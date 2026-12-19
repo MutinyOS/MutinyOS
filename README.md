@@ -17,35 +17,56 @@ Three things matter here:
 The idea is simple. A Linux system should not need thousands of packages, layers
 of abstraction and a pile of configuration to do its job.
 
-## Repositories
+## Quick start
 
-| Repository                                                           | Description                                                                            |
-| -------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| [core](https://github.com/MutinyOS/core)                             | Linux kernel, BusyBox and dash builds from source.                                     |
-| [base](https://github.com/MutinyOS/base)                             | Minimal root filesystem, system configuration and initialization scripts.              |
-| [pkg](https://github.com/MutinyOS/pkg)                               | Package manager for fetching, installing and removing packages.                        |
-| [repo](https://github.com/MutinyOS/repo)                             | Package recipes and source definitions for the package manager.                        |
-| [live](https://github.com/MutinyOS/live)                             | Builds bootable initramfs images and ISOs, with QEMU testing and installation support. |
-| [docker](https://github.com/MutinyOS/docker)                         | Run MutinyOS inside QEMU through Docker.                                               |
-| [docs](https://github.com/MutinyOS/docs)                             | The write up: build walkthrough, package format, philosophy.                           |
-| [mutinyos.github.io](https://github.com/MutinyOS/mutinyos.github.io) | Official MutinyOS website and documentation.                                           |
+```
+git clone --recurse-submodules git@github.com:MutinyOS/MutinyOS.git
+cd MutinyOS
+./mutiny
+```
 
-## What each one does
+That gives you a menu:
+
+```
+  mutinyos
+
+  1  fetch the sources
+  2  build everything
+  3  run in qemu
+  4  run in docker
+  5  install to a disk
+  6  boot the installed disk
+  7  status
+  8  clean
+  9  quit
+```
+
+If you cloned without `--recurse-submodules`, run `./mutiny` and pick `1` to
+fetch the six repos. Every menu entry also works as a command, so
+`./mutiny build` and `./mutiny run` are the same as picking `2` and `3`.
+
+## The master repository
+
+This repository is the entry point. The six repos it needs are git submodules,
+so one clone brings down the whole project and every repo stays a separate
+repository with its own history.
+
+| repo                                             | what it does                                                   | what it produces                                                     |
+| ------------------------------------------------ | -------------------------------------------------------------- | -------------------------------------------------------------------- |
+| [core](https://github.com/MutinyOS/core)         | builds the three binaries the image is made of, on the host    | `core/out/vmlinuz`, `core/out/busybox`, `core/out/dash`              |
+| [base](https://github.com/MutinyOS/base)         | the file tree that makes this MutinyOS, not busybox on a kernel | no artifacts; `base/make` copies `etc/` and `bin/` to `$MUTINY_ROOT` |
+| [pkg](https://github.com/MutinyOS/pkg)           | the package manager: fetch from the network, install, remove   | `bin/pkg` and `lib/pkg/*`, which land in the image as `/usr/bin/pkg` |
+| [repo](https://github.com/MutinyOS/repo)         | the recipes `pkg` reads, data and no logic                     | `core/<name>/{version,sources,depends}`, copied in at `/var/repo`    |
+| [live](https://github.com/MutinyOS/live)         | turns the pieces into something bootable                       | `live/out/initramfs.cpio.gz` and `live/out/disk.img`                |
+| [docker](https://github.com/MutinyOS/docker)     | an alpine image with qemu in it, to boot MutinyOS without qemu | a docker image named `mutiny`; it builds nothing of the distribution |
 
 No repo sources another repo's scripts. They meet on disk through three
 environment variables: `MUTINY_ROOT` is the rootfs being assembled,
 `MUTINY_REPO` is a `repo` checkout, `MUTINY_BUILD` is scratch space for
 downloads.
 
-| repo     | what it does                                                   | what it produces                                                     |
-| -------- | -------------------------------------------------------------- | -------------------------------------------------------------------- |
-| `core`   | builds the three binaries the image is made of, on the host    | `core/out/vmlinuz`, `core/out/busybox`, `core/out/dash`              |
-| `base`   | the file tree that makes this MutinyOS, not busybox on a kernel | no artifacts; `base/make` copies `etc/` and `bin/` to `$MUTINY_ROOT` |
-| `pkg`    | the package manager: fetch from the network, install, remove   | `bin/pkg` and `lib/pkg/*`, which land in the image as `/usr/bin/pkg` |
-| `repo`   | the recipes `pkg` reads, data and no logic                     | `core/<name>/{version,sources,depends}`, copied in at `/var/repo`    |
-| `live`   | turns the pieces into something bootable                       | `live/out/initramfs.cpio.gz` and `live/out/disk.img`                |
-| `docker` | an alpine image with qemu in it, to boot MutinyOS without qemu | a docker image named `mutiny`; it builds nothing of the distribution |
-| `docs`   | the write up                                                   | the pages listed at the end of this file                             |
+The write up lives in [docs](https://github.com/MutinyOS/docs), and the website
+is at [mutinyos.github.io](https://github.com/MutinyOS/mutinyos.github.io).
 
 ## Under the hood
 
@@ -83,11 +104,17 @@ is a bug.
 ## Build it
 
 ```
-cd core && ./build all
-cd ../live && ./make && ./run
+./mutiny build
 ```
 
-`./build` is a dispatcher over `mk/kernel`, `mk/busybox` and `mk/dash`, and
+which is the same as:
+
+```
+cd core && ./build all
+cd ../live && ./make
+```
+
+`core/build` is a dispatcher over `mk/kernel`, `mk/busybox` and `mk/dash`, and
 `all` runs the three in that order. Sources are fetched into `.build/` and the
 artifacts land in `core/out/`. Each script skips when its artifact is already
 there, so a second run prints `nothing to do` and rebuilds nothing.
@@ -120,9 +147,12 @@ inside the rootfs.
 | ---------------------------- | ------ | ------------------------- |
 | `live/out/initramfs.cpio.gz` | 773922 | gzipped cpio, 415 entries |
 
+A full build from a fresh clone takes about four and a half minutes on twelve
+cores.
+
 ## Run it
 
-`./run` is qemu with `-kernel core/out/vmlinuz`, `-initrd
+`./mutiny run` boots qemu with `-kernel core/out/vmlinuz`, `-initrd
 live/out/initramfs.cpio.gz`, `-append "console=ttyS0 quiet"`, `-m 512M` and
 `-nographic`. It adds `-enable-kvm` when `/dev/kvm` is readable.
 
@@ -142,10 +172,10 @@ then execs `/sbin/init`.
 
 Quit qemu with `ctrl-a x`.
 
-The alternative path is `cd docker && ./run`, which builds an alpine image with
-qemu in it if it is missing and mounts the two artifacts in read only. There is
-no kvm inside a container, so that is tcg emulation, and the console is the same
-serial console.
+`./mutiny docker` is the other path. It builds an alpine image with qemu in it
+if it is missing and mounts the two artifacts in read only. There is no kvm
+inside a container, so that is tcg emulation, and the console is the same serial
+console.
 
 ## Operate it
 
@@ -210,13 +240,9 @@ the live and the installed system, so on the installed system point
 
 ### install to disk
 
-```
-cd live && ./run-disk
-```
-
-That is `run` plus a blank 256M raw disk attached with `if=virtio`, so the guest
-sees `/dev/vda`. It creates `live/out/disk.img` if it is not there yet. From
-the live shell:
+`./mutiny install` boots qemu with a blank 256M raw disk attached with
+`if=virtio`, so the guest sees `/dev/vda`. It creates `live/out/disk.img` if it
+is not there yet. From the live shell:
 
 ```
 mutiny-install /dev/vda
@@ -224,11 +250,8 @@ mutiny-install /dev/vda
 
 It prints `this wipes /dev/vda`, asks `sure? [y/n]`, makes one ext2 filesystem
 on the device, mounts it, copies the tree across, syncs and unmounts. It ends
-with `done, boot it with root=/dev/vda rw and no initrd`. Then power off and:
-
-```
-./run-installed
-```
+with `done, boot it with root=/dev/vda rw and no initrd`. Then power off and
+use `./mutiny boot`.
 
 ## Persistence
 
@@ -242,10 +265,10 @@ one ext2 filesystem on it, mounts it at `/tmp/mutiny-install` and copies `bin`,
 `proc`, `sys` and `dev` directories. The copy list is explicit on purpose,
 because a blind `cp -a /` would walk into `/proc` and `/dev`.
 
-`live/run-installed` boots that device with `-kernel` and
-`-append "root=/dev/vda rw console=ttyS0 quiet"` and no initrd, so the kernel
-mounts the real root and runs `/sbin/init` off the disk. It is the same code
-path as the live boot, which is the point.
+`./mutiny boot` runs qemu with `-kernel` and `-append "root=/dev/vda rw
+console=ttyS0 quiet"` and no initrd, so the kernel mounts the real root and runs
+`/sbin/init` off the disk. It is the same code path as the live boot, which is
+the point.
 
 To verify it, boot the installed system, write a file, power off, boot it again
 and read the file back:
