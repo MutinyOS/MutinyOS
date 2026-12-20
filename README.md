@@ -157,14 +157,40 @@ live/out/initramfs.cpio.gz`, `-append "console=ttyS0 quiet"`, `-m 512M` and
 `-nographic`. It adds `-enable-kvm` when `/dev/kvm` is readable.
 
 The boot is quiet, so what you get is the banner from `/etc/issue` and a dash
-prompt on the serial console:
+prompt on the serial console. The banner is tux drawn in white and red with a
+yellow beak, then the system information:
 
 ```
 Run /init as init process
+
+                              ██▄▄
+                              ██████▄▄
+                              ██▀▀▀▀
+                              ██
+          ████████████████████████████         .--.
+          ████████████████████████████        |o_o |
+          ██████    ████████    ██████        |:_/ |
+          ██████    ████████    ██████       //   \ @
+          ██████    ████████    ██████      (|     | )
+          ██████    ████████    ██████     /'\_   _/`\
+============================================\___)=(___/====
+~                                                         ~
+~                   Welcome to MutinyOS                   ~
+~                                                         ~
+============================================================
+
+  TTY: console
+  Time: Sun Dec 20 06:07:51 UTC 2026
+  Kernel version: 7.3.9
+
 mutinyos 0.1
 # ls /
 bin   dev   etc   init  proc  root  run   sbin  sys   tmp   usr   var
 ```
+
+The colours are dropped when `NO_COLOR` is set in the environment. The banner
+is `/etc/mutiny-banner`, and `/etc/issue` calls it and then prints the version
+line.
 
 There is no switch_root and no pivot on a live boot. The initramfs is the
 rootfs, unpacked into a tmpfs, and `/init` mounts proc, sysfs and devtmpfs and
@@ -261,14 +287,22 @@ written back, and the boot medium is read only, so nothing survives a reboot.
 Persistence is done by installing, not by a union mount. There is no overlayfs
 and no extra kernel config for one. `mutiny-install` takes a whole device, makes
 one ext2 filesystem on it, mounts it at `/tmp/mutiny-install` and copies `bin`,
-`sbin`, `etc`, `root`, `usr`, `var`, `home` and `tmp` onto it, then makes empty
-`proc`, `sys` and `dev` directories. The copy list is explicit on purpose,
-because a blind `cp -a /` would walk into `/proc` and `/dev`.
+`sbin`, `etc`, `root`, `usr`, `var`, `home` and `tmp` onto it, plus any file
+sitting at the top of the live root, then makes empty `proc`, `sys` and `dev`
+directories. The copy list is explicit on purpose, because a blind `cp -a /`
+would walk into `/proc` and `/dev`.
 
 `./mutiny boot` runs qemu with `-kernel` and `-append "root=/dev/vda rw
 console=ttyS0 quiet"` and no initrd, so the kernel mounts the real root and runs
 `/sbin/init` off the disk. It is the same code path as the live boot, which is
 the point.
+
+One thing to be clear about, because it is easy to get wrong. The installer
+copies the live rootfs onto the disk, so anything you made in the live system
+*before* installing is carried onto the disk. Anything you make in the live
+system *after* installing is not, because the live rootfs is a tmpfs and the
+installer already copied it. Once you boot the installed disk, that root is a
+real ext2 filesystem and writes to it persist.
 
 To verify it, boot the installed system, write a file, power off, boot it again
 and read the file back:
