@@ -115,9 +115,16 @@ cd ../live && ./make
 ```
 
 `core/build` is a dispatcher over `mk/kernel`, `mk/busybox` and `mk/dash`, and
-`all` runs the three in that order. Sources are fetched into `.build/` and the
-artifacts land in `core/out/`. Each script skips when its artifact is already
-there, so a second run prints `nothing to do` and rebuilds nothing.
+`all` runs the three in that order, saying which one it is on. Sources are
+fetched into `.build/` and the artifacts land in `core/out/`. Each script skips
+when its artifact is already there, so a second run prints `nothing to do` and
+rebuilds nothing.
+
+The downloads show a progress bar with a speed and a time estimate, since the
+kernel tarball is 162708736 bytes and takes a minute or two. Each download goes
+to a `.part` file and is checked against the size upstream says it should be
+before it is moved into place, so a download that stops short is thrown away
+rather than left behind looking like a finished tarball.
 
 What step 1 produces, measured:
 
