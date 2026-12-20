@@ -71,7 +71,8 @@ do_build() {
 		[ -d "$r" ] || die "$r is missing, fetch first"
 	done
 	note "building the kernel, busybox and dash"
-	note "this is the slow one, a kernel build is a real build"
+	note "the kernel is the slow one, a few minutes"
+	note "the download shows a bar, the build shows the compiler output"
 	( cd core && ./build all ) || die "core build failed"
 	note "packing the initramfs"
 	( cd live && ./make ) || die "live make failed"
